@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Coach</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js" integrity="sha512-xRllwz2gdZciIB+AkEbeq+gVhX8VB8XsfqeFbUh+SzHlN96dEduwtTuVuc2u9EROlmW9+yhRlxjif66ORpsgVA==" crossorigin="anonymous"></script>
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Roughens edges so bars and arrows look drawn in chalk. -->
+  <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6"/>
+  </filter>
+  <!-- Same look for board arrows; a fixed region, because a straight line has no area to size a filter from. -->
+  <filter id="chalk-board" filterUnits="userSpaceOnUse" x="0" y="0" width="440" height="440">
+    <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="3"/>
+  </filter>
+</svg>
+<header>
+  <h1>Chess Coach</h1>
+  <div class="seg" role="group" aria-label="View">
+    <i id="thumb" aria-hidden="true"></i>
+    <button id="tab-overview" aria-pressed="true">Overview</button>
+    <button id="tab-lessons" aria-pressed="false">Lessons</button>
+  </div>
+  <p id="status" role="status">Starting…</p>
+  <button id="voice" class="quiet" aria-pressed="false">Voice off</button>
+  <div class="pop">
+    <button id="games-btn" class="quiet" aria-expanded="false" aria-controls="games">Settings</button>
+    <div id="games">
+      <label>Moves shown as <select id="notation">
+        <option value="figures">Figures (♘f3)</option><option value="letters">Letters (Nf3)</option>
+      </select></label>
+      <button id="sync" disabled>Sync games</button>
+      <label>Games to study <select id="scope" disabled>
+        <option value="10">Last 10</option><option value="25">Last 25</option><option value="50" selected>Last 50</option>
+        <option value="100">Last 100</option><option value="0">All</option>
+      </select></label>
+      <button id="analyze" class="quiet" disabled>Analyse</button>
+      <small>Analysis runs while this window is open.</small>
+    </div>
+  </div>
+  <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
+</header>
+<main>
+  <section>
+    <div id="overview">
+      <div id="stats" class="figures"></div>
+      <h2>What to fix first</h2><div id="patterns"></div>
+      <h2>Where it goes wrong</h2><div id="phases"></div>
+      <h2>Blunders, game by game</h2><div id="timeline" role="img"></div>
+    </div>
+    <div id="lessons" hidden>
+      <div id="chips"></div>
+      <div id="lesson" hidden>
+        <div id="boardwrap"><svg id="board" viewBox="0 0 440 440" role="group" aria-label="Chess board"></svg></div>
+        <div class="bar">
+          <button id="prev" class="quiet">Previous</button>
+          <span id="where"></span>
+          <button id="next" class="quiet">Next</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="teacher">
+      <div class="portrait">
+        <div class="frame"><div class="face"><img id="c1" alt="Coach Henrik" class="on"><img id="c2" alt=""></div></div>
+        <svg id="check" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M11 21l6 6 12-14" pathLength="1"/></svg>
+      </div>
+      <div><h2>Coach Henrik</h2><p>Your chess teacher</p></div>
+    </div>
+    <div id="said" aria-live="polite"></div>
+    <div id="actions" class="bar" hidden>
+      <button id="hint" class="quiet">Hint</button>
+      <button id="show">Show answer</button>
+      <button id="mine">Explain my move</button>
+      <button id="better">Explain the better move</button>
+      <button id="back" class="quiet">◀ Back</button>
+      <button id="forward" class="quiet">Next move ▶</button>
+      <button id="compare" class="quiet">Start over</button>
+    </div>
+    <form id="askform" hidden>
+      <input id="q" type="text" maxlength="200" placeholder="Ask Henrik about this position" aria-label="Ask Henrik" autocomplete="off">
+      <button id="askbtn">Ask</button>
+    </form>
+  </aside>
+  <p id="credit">Chess pieces: "cburnett" by Colin M. L. Burnett, GPLv2+. Engine: Stockfish. Games: Chess.com.</p>
+</main>
+
+<script>
+/*CORE*/
+</script>
+
+<script type="module">
+/*MODULE*/
+</script>
+</body>
+</html>

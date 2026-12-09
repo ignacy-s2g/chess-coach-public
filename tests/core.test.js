@@ -1,0 +1,83 @@
+const assert = require("node:assert");
+const { judge, phaseOf, parseInfo, clocks, summarize, takeLast, pieceAt, classify, findPatterns, squareXY, squareAt, hintsFor, moveTokens, figurine, describe, evalText, numberedNotes, review, byDue } = require("../app/core.js");
+
+assert.equal(judge(0, -500, true), "blunder");
+assert.equal(judge(0, 500, false), "blunder");
+assert.equal(judge(0, 500, true), null);
+assert.equal(judge(900, 700, true), null); // still winning
+assert.deepEqual(parseInfo("info depth 9 score cp 35 nodes 1 pv e2e4 e7e5", true), { cp: 35, pv: ["e2e4", "e7e5"] });
+assert.equal(parseInfo("info depth 9 score cp 35 pv e7e5", false).cp, -35);
+assert.equal(parseInfo("info depth 9 score mate -2 pv a7a6", true).cp, -9998);
+assert.equal(parseInfo("info depth 9 score cp 35 upperbound nodes 1 pv e2e4", true), null);
+assert.deepEqual(clocks("1. e4 {[%clk 0:09:59.9]} 1... e5 {[%clk 0:10:00]}"), [599.9, 600]);
+assert.equal(phaseOf("4k3/8/8/8/8/8/8/R3K3 w - - 0 40", 80), "endgame");
+const s = summarize([{ userWhite: true, finalCp: -900, plies: [{ fen: "x w", cp: 0 }] }]);
+assert.deepEqual([s.games, s.moves, s.blunder, s.opening], [1, 1, 1, 1]);
+
+assert.deepEqual(takeLast([3, 2, 1], 2), [3, 2]);
+assert.deepEqual(takeLast([3, 2, 1], 0), [3, 2, 1]);
+const fen = "4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1";
+assert.deepEqual([pieceAt(fen, "d1"), pieceAt(fen, "d5"), pieceAt(fen, "a1")], ["Q", "p", null]);
+const m = (o) => classify({ fen, uci: "d1d4", cp: 0, after: -900, best: "e1e2", userWhite: true, ...o });
+const replyFen = "4k3/8/8/3p4/3Q4/8/8/4K3 b - - 1 1";
+assert.deepEqual(m({}), ["other"]);
+assert.deepEqual(m({ reply: "d5c4", replyFen }), ["hanging"]); // pawn changing file onto an empty square: en passant
+assert.deepEqual(m({ reply: "e8d4", replyFen }), ["intoCapture"]);
+assert.deepEqual(m({ uci: "e1e2", best: "d1d5", reply: "e8d4", replyFen }), ["hanging", "missedCapture"]);
+assert.deepEqual(m({ cp: 9998, after: 900 }), ["missedMate"]);
+assert.deepEqual(m({ after: -9998 }), ["allowedMate"]);
+assert.equal(m({ after: 0 }), null);
+assert.equal(m({ uci: "e1e2" }), null); // the engine's own choice
+const g = findPatterns([{ userWhite: true, finalCp: -900, plies: [{ fen, uci: "d1d4", cp: 0, best: "e1e2" }] }]);
+assert.deepEqual([g[0].tag, g[0].items.length], ["other", 1]);
+
+// Clicks must land on the square that was drawn there, for White and for Black.
+for (const flip of [false, true]) for (const f of "abcdefgh") for (let r = 1; r <= 8; r++) {
+  const sq = f + r, [c, row] = squareXY(sq, flip);
+  assert.ok(c >= 0 && c < 8 && row >= 0 && row < 8);
+  assert.equal(squareAt(c, row, flip), sq);
+}
+assert.deepEqual([squareXY("a1", false), squareXY("a1", true)], [[0, 7], [7, 0]]); // White: a1 bottom-left; Black: top-right
+
+// Hints: a habit question, then a marked square that is the right one for the pattern.
+const hm = { uci: "e2e4", best: "d1h5", reply: "f8c5" };
+assert.equal(hintsFor(hm, "intoCapture")[1].square, "e4");
+assert.equal(hintsFor(hm, "hanging")[1].square, "c5");
+assert.equal(hintsFor(hm, "missedCapture")[1].square, "d1");
+assert.equal(hintsFor(hm, "allowedMate")[1].square, "f8");
+assert.equal(hintsFor({ uci: "e2e4" }, "nope").length, 2); // unknown tag falls back
+// Moves in a written answer are found; plain words are not.
+assert.deepEqual(moveTokens("Play Qxh2+ then Nf3, not e4. Also O-O and exd5=Q while the game goes on."), ["Qxh2", "Nf3", "O-O", "exd5=Q"]);
+assert.deepEqual(moveTokens("Your rook on d1 and the bishop on c4 are loose."), []); // squares are not moves
+assert.deepEqual(moveTokens("Count attackers and defenders before you move."), []);
+
+// Piece letters become figures; ordinary words, squares and castling stay as they are.
+assert.equal(figurine("Better was Nf3, then Qxh2+ and exd8=Q. Rbd1 or O-O. Before d4 comes Black."), "Better was ♘f3, then ♕xh2+ and exd8=♕. ♖bd1 or O-O. Before d4 comes Black.");
+const mv = { color: "w", piece: "n", to: "f3", flags: "n", san: "Nf3" };
+assert.equal(describe(mv), "Nf3: White's knight goes to f3.");
+assert.equal(describe({ ...mv, color: "b", captured: "q", flags: "c", san: "Nxf3+" }), "Nxf3+: Black's knight takes the queen on f3, giving check.");
+assert.equal(describe({ ...mv, flags: "k", san: "O-O" }), "O-O: White castles to keep the king safe.");
+assert.deepEqual([evalText(20), evalText(110), evalText(-340), evalText(-9997)],
+  ["The position is about even.", "White is ahead by about 1 pawn.", "Black is ahead by about 3.5 pawns.", "Black can force checkmate."]);
+assert.deepEqual(numberedNotes("Here:\n1. Takes a pawn.\n**2.** Wins the queen.\n4) Mates."), ["Takes a pawn.", "Wins the queen.", , "Mates."]);
+
+// History: clean solves climb the boxes only when due; a shown answer starts over.
+const day = 86400000, first = review(undefined, "solved", 0);
+assert.deepEqual([first.box, first.due, first.seen], [1, 2 * day, 1]);
+assert.equal(review(first, "solved", day).box, 1); // not due yet
+assert.equal(review(first, "solved", 3 * day).box, 2);
+assert.equal(review(first, "hinted", 3 * day).box, 1);
+assert.deepEqual([review(first, "shown", 3 * day).box, review(first, "shown", 3 * day).due], [0, 4 * day]);
+// Unseen first, then due, and anything solved recently goes last.
+const ex = ["a", "b", "c"].map((fen, i) => ({ fen, uci: "", lost: 30 - i }));
+const seen = { a: { box: 1, due: 10 * day }, b: { box: 0, due: 0 } };
+assert.deepEqual(byDue(ex, seen, day).map(m => m.fen), ["c", "b", "a"]);
+
+// The real engine's output must parse.
+const { spawnSync } = require("node:child_process");
+// stdin stays open for a moment: Stockfish stops searching as soon as it closes.
+const out = spawnSync("/bin/sh", ["-c", '{ echo "position startpos"; echo "go depth 8"; sleep 3; } | "$1"', "sh",
+  __dirname + "/../stockfish/stockfish-macos-universal"], { encoding: "utf8", timeout: 30000 }).stdout || "";
+const last = out.split("\n").map(l => parseInfo(l, true)).filter(Boolean).pop();
+assert.ok(last && last.pv.length, "no parsable engine line");
+console.log("all checks passed");
