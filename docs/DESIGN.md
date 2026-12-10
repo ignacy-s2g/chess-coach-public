@@ -28,7 +28,9 @@ One bold element: Henrik's chalk writing. Everything else stays quiet.
 | walnut | `#4a3020` | board frame; picture frame `#6a4a30` |
 | squares | `#f0d9b5` / `#b58863` | classic light and dark squares |
 
-Type: Iowan Old Style / Palatino for the wordmark, headings and big figures (tight tracking, -0.02em at display sizes). Chalkboard SE (a font every Mac has) for Henrik's words only, 21px, line-height 1.55. system-ui for controls. No all-caps labels, no eyebrows, no numbered markers.
+Type: Iowan Old Style / Palatino for the wordmark, headings and big figures (tight tracking, -0.02em at display sizes). Chalkboard SE (a font every Mac has) for Henrik's words only, 19px, line-height 1.5. system-ui for controls. No all-caps labels, no eyebrows, no numbered markers.
+
+Sizes in use: 20px wordmark, 18px headings (16px for headings inside the disclosure), 30px figures, 19px Henrik, 14px rows and controls, 12 to 13px meta. Nothing else.
 
 ## Layout (Mac window, about 1240 x 800)
 ```
@@ -47,11 +49,27 @@ Type: Iowan Old Style / Palatino for the wordmark, headings and big figures (tig
 ```
 Left-aligned content. Board is the hero and always fits the window height. Henrik's column is sticky.
 
-Overview has no cards: three large figures set in serif with thin chalk dividers, then chalk-drawn bars (rough edge) for recurring mistakes, phases and the game-by-game ticks.
+Overview has no cards. "What to fix first" is the main content: chalk-drawn bars (rough edge) for recurring mistakes. The four totals sit in one quiet row above it. Phases and the game-by-game ticks are behind a "Phases and game by game" disclosure, closed by default.
+
+## Calmer pass (v6)
+Why: the first screens asked for too much at once (four big figures, five bars, a chart, a timeline, a large coach portrait and a long paragraph; on Lessons, seven buttons after reveal). Nothing was removed. Things moved one level down or lost weight.
+
+- **One primary action per state.** `setButtons()` sets `data-view` on the action bar; CSS fills exactly one button:
+
+| State | Filled (primary) | Quiet |
+| --- | --- | --- |
+| Trying a move | none: the board is the primary | Hint, Show answer, Ask |
+| After reveal, comparing | Explain the better move | Explain my move, Start over (Back and Next hidden) |
+| Walking a line | Next move | Back, Explain my move, Explain the better move, Start over |
+
+- **Quiet by default.** Pattern chips are text, and only the chosen one gets a tint. Ask and the action bar use outlines; only the one primary button per state is filled. A filled primary that is disabled (no engine line yet, or a walkthrough step still being worked out) shows dimmed, and no other button takes its place.
+- **Smaller Henrik.** A 96px portrait, 19px chalk writing and a shorter writing area, so the board stays the hero.
+- **Narrow window (760px and under).** The header wraps, and the status line takes its own full-width row so errors stay readable. Voice and Settings move to the right at 640px and under.
+- **Motion cut back.** The chip stagger on each Lessons open is removed (a tab opens often, so it stays calm). The tab thumb now glides with ease-out and no overshoot, because a tap carries no momentum. The board's wrong-move shake, the drop spring and the chalk check are unchanged.
 
 ## Apple design rules applied
 - Header is a translucent material (`backdrop-filter`) with a bright top edge; solid under reduced transparency.
-- Segmented control for Overview and Lessons with a thumb that springs to the chosen tab and can be interrupted.
+- Segmented control for Overview and Lessons with a thumb that glides (ease-out) to the chosen tab and can be interrupted.
 - Dragging a piece is 1:1 with the pointer; a dropped-wrong piece returns with a spring that starts from where it was released.
 - Games panel grows from its button (origin-aware) and closes faster than it opens.
 - Large type tracks tighter, body stays at normal tracking.
@@ -59,7 +77,7 @@ Overview has no cards: three large figures set in serif with thin chalk dividers
 
 ## UX motion rules applied
 - Press feedback within 100 ms (scale .97). Small feedback 100 to 150 ms, UI changes 150 to 300 ms.
-- Chips stagger in 40 ms apart, only when the Lessons tab opens (not on every refresh).
+- No stagger on tab open: it is frequent, so it is removed (frequency of use).
 - Wrong move: shake. Piece returns with a slight overshoot spring (damping about .8, because the drop carried momentum).
 - Right answer: a chalk check draws itself on Henrik's frame and he nods once. This is the one moment of celebration; everything frequent stays quiet.
 - Tab content changes cross-fade; close is faster than open.

@@ -299,7 +299,6 @@ async function start() {
       else say("neutral", "There is nothing to practise yet. Open Settings, then Sync and Analyse, and I will pick lessons from your own mistakes.");
     }
     if (name === "overview") { asking?.abort(); greeted = ""; refresh(); }
-    else if (!calm) { $("chips").classList.add("enter"); setTimeout(() => $("chips").classList.remove("enter"), 600); }
     moveThumb();
     setButtons();
   }
@@ -388,6 +387,8 @@ async function start() {
 
   function setButtons() {
     const shown = !!cur?.revealed;
+    // CSS picks the one primary button for each view (see app.css, #actions).
+    $("actions").dataset.view = cur?.view ?? "";
     $("actions").hidden = !cur || $("lessons").hidden;
     $("show").hidden = !cur || shown;
     for (const id of ["compare", "mine", "better", "back", "forward"]) $(id).hidden = !shown;
