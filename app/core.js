@@ -25,6 +25,12 @@ function clocks(pgn) {
   return [...pgn.matchAll(/\[%clk (\d+):(\d+):([\d.]+)\]/g)].map(m => m[1] * 3600 + m[2] * 60 + Number(m[3]));
 }
 
+// "2026-12" for one of this player's monthly archive links on Chess.com, null for anything else.
+function monthOf(url, user) {
+  const m = String(url).match(/^https:\/\/api\.chess\.com\/pub\/player\/([\w-]+)\/games\/(\d{4})\/(\d{2})$/);
+  return m && m[1].toLowerCase() === user ? `${m[2]}-${m[3]}` : null;
+}
+
 const takeLast = (newestFirst, n) => n ? newestFirst.slice(0, n) : newestFirst;
 
 function pieceAt(fen, sq) {
@@ -69,6 +75,17 @@ function hintsFor(m, tag) {
 function moveTokens(text) {
   const found = text.match(/\b(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][18]=[QRBN])(?![a-z0-9])/g) || [];
   return [...new Set(found)];
+}
+
+// Drops sentences that name a move which is neither in a known line (sans) nor legal, or that name the banned one.
+function verified(text, legalMoves, sans, banned) {
+  const strip = t => t.replace(/[+#]/g, "");
+  const known = new Set([...moveTokens(sans.join(" ")), ...legalMoves].map(strip));
+  const bad = t => { t = strip(t); return (banned && strip(banned) === t) || !known.has(t); };
+  // A banned pawn push looks like a plain square, so match it as a word too.
+  const spoils = x => banned && new RegExp(`\\b${strip(banned)}\\b`).test(x);
+  const sentences = text.split(/(?<=[.!?])\s+/), kept = sentences.filter(x => !spoils(x) && !moveTokens(x).some(bad));
+  return kept.length === sentences.length ? text : kept.join(" ") + " (I left out a move I could not check. Trust the engine lines.)";
 }
 
 const NAMES = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
@@ -118,10 +135,25 @@ function review(prev, result, now) { // result: "solved", "hinted" or "shown"
 
 const keyOf = m => m.fen + m.uci;
 const isDue = (m, seen, now) => !seen[keyOf(m)] || seen[keyOf(m)].due <= now;
+// True when nothing waits for practice. checked holds deeper results; an example whose tag they dropped is never shown.
+const upToDate = (items, tag, seen, checked, now) => !items.some(m => {
+  const deep = checked.get(keyOf(m));
+  return (!deep || deep.tags?.includes(tag)) && isDue(m, seen, now);
+});
 // New and due examples first, the ones you know least before the rest, then the costliest.
 function byDue(items, seen, now) {
   const box = m => seen[keyOf(m)]?.box ?? -1;
   return [...items].sort((a, b) => isDue(b, seen, now) - isDue(a, seen, now) || box(a) - box(b) || b.lost - a.lost);
+}
+
+// Whether a try solves the lesson; after is the engine score once it is played, from White's side.
+// judge() alone misses mates: from a lost or won position a mate barely changes the winning chance.
+function solves(m, uci, after) {
+  const sign = m.userWhite ? 1 : -1, was = m.cp * sign, now = after * sign;
+  if (uci === m.uci) return false;
+  if (was >= 9000 && now < 9000) return false; // lets a forced mate slip
+  if (now <= -9000 && was > -9000) return false; // walks into one
+  return !judge(m.cp, after, m.userWhite);
 }
 
 // One user move. cp and after are from White's side; reply and replyFen are absent after the last move.
@@ -187,5 +219,5 @@ function squareAt(col, row, flip) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { winPct, judge, phaseOf, parseInfo, clocks, takeLast, pieceAt, isCapture, classify, findPatterns, summarize, squareXY, squareAt, PATTERNS, hintsFor, moveTokens, figurine, describe, evalText, numberedNotes, review, byDue, isDue, keyOf };
+  module.exports = { winPct, judge, phaseOf, parseInfo, clocks, takeLast, pieceAt, isCapture, classify, findPatterns, summarize, squareXY, squareAt, PATTERNS, hintsFor, moveTokens, figurine, describe, evalText, numberedNotes, review, byDue, isDue, keyOf, monthOf, solves, verified, upToDate };
 }

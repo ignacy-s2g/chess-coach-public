@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { judge, phaseOf, parseInfo, clocks, summarize, takeLast, pieceAt, classify, findPatterns, squareXY, squareAt, hintsFor, moveTokens, figurine, describe, evalText, numberedNotes, review, byDue } = require("../app/core.js");
+const { judge, phaseOf, parseInfo, clocks, summarize, takeLast, pieceAt, classify, findPatterns, squareXY, squareAt, hintsFor, moveTokens, figurine, describe, evalText, numberedNotes, review, byDue, monthOf, solves, verified, upToDate } = require("../app/core.js");
 
 assert.equal(judge(0, -500, true), "blunder");
 assert.equal(judge(0, 500, false), "blunder");
@@ -72,6 +72,32 @@ assert.deepEqual([review(first, "shown", 3 * day).box, review(first, "shown", 3 
 const ex = ["a", "b", "c"].map((fen, i) => ({ fen, uci: "", lost: 30 - i }));
 const seen = { a: { box: 1, due: 10 * day }, b: { box: 0, due: 0 } };
 assert.deepEqual(byDue(ex, seen, day).map(m => m.fen), ["c", "b", "a"]);
+
+// A try must not slip past the mate rules, and the game move never counts.
+const lost = { uci: "a2a3", cp: -900, userWhite: true };
+assert.equal(solves(lost, "a2a3", -900), false); // the move from the game
+assert.equal(solves(lost, "b2b3", -9998), false); // allows mate again
+assert.equal(solves(lost, "b2b3", -900), true);
+assert.equal(solves({ uci: "a2a3", cp: 9998, userWhite: true }, "b2b3", 900), false); // misses the mate
+assert.equal(solves({ uci: "a7a6", cp: -9998, userWhite: false }, "b7b6", -900), false); // same for Black
+assert.equal(solves({ uci: "a2a3", cp: 0, userWhite: true }, "b2b3", -500), false); // plain blunder
+
+// Spoilers and invented moves are cut; checked ones stay.
+const cut = " (I left out a move I could not check. Trust the engine lines.)";
+assert.equal(verified("Look at Nf3. It helps.", ["Nf3"], []), "Look at Nf3. It helps.");
+assert.equal(verified("Play Qh5 now. Think first.", ["Nf3"], []), "Think first." + cut);
+assert.equal(verified("Try Nf3+. Think first.", ["Nf3+"], [], "Nf3+"), "Think first." + cut);
+assert.equal(verified("Push e4 now. Think first.", ["e4"], [], "e4"), "Think first." + cut);
+
+// An example the deeper search dropped does not keep a pattern waiting.
+const two = [{ fen: "a", uci: "" }, { fen: "b", uci: "" }], done = { a: { due: 10 * day } };
+assert.equal(upToDate(two, "hanging", done, new Map(), day), false);
+assert.equal(upToDate(two, "hanging", done, new Map([["b", { tags: null }]]), day), true);
+assert.equal(upToDate(two, "hanging", done, new Map([["b", { tags: ["hanging"] }]]), day), false);
+
+assert.equal(monthOf("https://api.chess.com/pub/player/Ign321/games/2026/12", "ign321"), "2026-12");
+for (const url of ["file:///etc/2026/12", "https://evil.test/pub/player/ign321/games/2026/12", "-o/tmp/2026/12", "https://api.chess.com/pub/player/other/games/2026/12"])
+  assert.equal(monthOf(url, "ign321"), null);
 
 // The real engine's output must parse.
 const { spawnSync } = require("node:child_process");

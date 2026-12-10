@@ -1,5 +1,11 @@
 const sample = await claude.use("sample");
 const desktop = await claude.use("desktop");
+// The installed app's own icon: the header logo, drawn as the PNG the Dock needs.
+if (desktop?.app?.dock) $("logo").decode().then(() => {
+  const icon = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+  icon.getContext("2d").drawImage($("logo"), 0, 0, 256, 256);
+  return desktop.app.dock.setIcon(icon.toDataURL("image/png"));
+}).catch(console.error);
 if (!desktop?.fs) {
   const state = await desktop?.install.state();
   status("This works only in the installed Chess Coach app.");
@@ -46,12 +52,15 @@ async function start() {
   const unreadable = new Set();
   async function load() {
     const dir = (await desktop.os.homedir()) + "/Coding/Apps /Chess Coach";
+    // A moved or renamed folder must not be replaced by an empty one, which looks like lost games and history.
+    if (!(await fs.readdir(dir).catch(() => [])).length) {
+      const lost = `I cannot open your Chess Coach folder at ${dir}. If you moved or renamed it, put it back, then press Sync.`;
+      say("concerned", lost);
+      throw new Error(lost);
+    }
     await fs.mkdir(dir + "/data/months", { recursive: true });
     await fs.mkdir(dir + "/data/analysis", { recursive: true });
-    const loaded = [];
-    for (const f of await fs.readdir(dir + "/data/months")) {
-      if (f.name.endsWith(".json")) loaded.push(...await readJson(`${dir}/data/months/${f.name}`));
-    }
+    const loaded = await readMonths(dir);
     for (const f of await fs.readdir(dir + "/data/analysis")) {
       if (!f.name.endsWith(".json")) continue;
       analyses.set(f.name.slice(0, -5), await readJson(`${dir}/data/analysis/${f.name}`));
@@ -77,6 +86,13 @@ async function start() {
   }
 
   async function readJson(path) { return JSON.parse(await fs.readFile(path, "utf8")); }
+  async function readMonths(dir) {
+    const all = [];
+    for (const f of await fs.readdir(dir + "/data/months")) {
+      if (f.name.endsWith(".json")) all.push(...await readJson(`${dir}/data/months/${f.name}`));
+    }
+    return all;
+  }
   // Write then rename, so quitting mid-write never leaves a broken file.
   async function writeJson(path, value) {
     // A name per write, so two quick saves of one file cannot collide.
@@ -87,7 +103,7 @@ async function start() {
 
   function curl(url) {
     return new Promise((resolve, reject) => {
-      const p = desktop.childProcess.spawn("/usr/bin/curl", ["-sSf", "--max-time", "60", "-A", "chess-coach-app", url]);
+      const p = desktop.childProcess.spawn("/usr/bin/curl", ["-sSf", "--proto", "=https", "--max-time", "60", "-A", "chess-coach-app", "--", url]);
       let out = "";
       p.stdout.on("data", c => { out += c; });
       p.on("error", reject);
@@ -104,8 +120,8 @@ async function start() {
     const saved = (await fs.readdir(root + "/data/months")).map(f => f.name).filter(n => n.endsWith(".json")).sort();
     const newest = saved.at(-1)?.slice(0, -5) ?? "";
     for (let i = 0; i < archives.length; i++) {
-      const name = archives[i].split("/").slice(-2).join("-");
-      if (!/^\d{4}-\d{2}$/.test(name)) continue;
+      const name = monthOf(archives[i], USER);
+      if (!name) continue;
       const path = `${root}/data/months/${name}.json`;
       // Months before the newest saved one were complete when saved.
       if (name < newest && saved.includes(name + ".json")) continue;
@@ -113,11 +129,7 @@ async function start() {
       $("bar").value = i / archives.length;
       await writeJson(path, (await curl(archives[i])).games);
     }
-    const loaded = [];
-    for (const f of await fs.readdir(root + "/data/months")) {
-      if (f.name.endsWith(".json")) loaded.push(...await readJson(`${root}/data/months/${f.name}`));
-    }
-    games = loaded;
+    games = await readMonths(root);
     status("Games are up to date.");
   }
 
@@ -298,7 +310,7 @@ async function start() {
     const group = tag && findPatterns(scopedAnalyses()).find(g => g.tag === tag);
     const now = Date.now();
     lesson = group ? { tag, items: byDue(group.items, progress.seen, now), i: 0, told: progress.told.includes(tag),
-      upToDate: !group.items.some(m => isDue(m, progress.seen, now)) } : null;
+      upToDate: upToDate(group.items, tag, progress.seen, checked, now) } : null;
     $("lesson").hidden = !lesson;
     refresh();
     if (lesson) showExample(1);
@@ -388,6 +400,7 @@ async function start() {
     $("forward").disabled = !line || line.extending || line.step >= line.moves.length && new Chess(line.fens[line.step]).game_over();
   }
 
+  const legal = (...fens) => fens.flatMap(f => new Chess(f).moves());
   const sanOf = (fen, uci) => play(fen, uci)?.move.san ?? uci;
 
   function sanLine(fen, pv = []) {
@@ -410,11 +423,14 @@ async function start() {
     draw();
   }
 
+  // shortcut: a pawn reaching the last rank always becomes a queen, add a picker if a lesson needs a knight.
+  const uciOf = (fen, from, to) => from + to + (/p/i.test(pieceAt(fen, from)) && /[18]/.test(to[1]) ? "q" : "");
+
   async function attempt(from, to) {
     if (cur.revealed || cur.busy) return draw();
     asking?.abort();
     const mine = token, { m } = cur;
-    const tried = play(m.fen, from + to + (/p/i.test(pieceAt(m.fen, from)) && /[18]/.test(to[1]) ? "q" : ""));
+    const tried = play(m.fen, uciOf(m.fen, from, to));
     if (!tried) { cur.selected = null; return draw(); }
     const uci = from + to + (tried.move.promotion || ""), san = tried.move.san;
     cur.selected = null;
@@ -425,8 +441,8 @@ async function start() {
     const result = m.quick ? null : await deepEval(tried.board);
     if (mine !== token || cur.revealed) return;
     cur.busy = false;
-    if (result && judge(m.cp, result.cp, m.userWhite)) cur.missed = true;
-    if (result && !judge(m.cp, result.cp, m.userWhite)) return reveal(`${san} works too.`, "pleased");
+    if (result && solves(m, uci, result.cp)) return reveal(`${san} works too.`, "pleased");
+    if (result) cur.missed = true;
     say("concerned", uci === m.uci ? `${san} is what you played in the game. Try something else.`
       : result ? `${san} is not good enough. Look again at what your opponent can do.`
       : `${san} could not be checked right now, so it may still be good. Try the engine's move or press Show answer.`);
@@ -448,10 +464,14 @@ async function start() {
 
   const flipped = () => !cur.m.userWhite;
   const xy = sq => { const [c, r] = squareXY(sq, flipped()); return [PAD + c * SQ, PAD + r * SQ]; };
-  function sqAt(e) {
+  // Where the pointer is, in the board's own coordinates.
+  function toBoard(e) {
     const svg = $("board"), pt = svg.createSVGPoint();
     pt.x = e.clientX; pt.y = e.clientY;
-    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function sqAt(e) {
+    const p = toBoard(e);
     const c = Math.floor((p.x - PAD) / SQ), r = Math.floor((p.y - PAD) / SQ);
     return c < 0 || c > 7 || r < 0 || r > 7 ? null : squareAt(c, r, flipped());
   }
@@ -549,18 +569,14 @@ async function start() {
     drag.moved = true;
     const img = board.querySelector(`[data-sq="${drag.from}"]`);
     if (!img) return;
-    const pt = board.createSVGPoint();
-    pt.x = e.clientX; pt.y = e.clientY;
-    const p = pt.matrixTransform(board.getScreenCTM().inverse());
+    const p = toBoard(e);
     img.setAttribute("x", p.x - SQ / 2); img.setAttribute("y", p.y - SQ / 2);
     board.append(img); // on top of every other square
   };
   board.onpointerup = e => {
     const d = drag; drag = null;
     if (!d?.moved || !cur) return;
-    const to = sqAt(e), pt = board.createSVGPoint();
-    pt.x = e.clientX; pt.y = e.clientY;
-    const p = pt.matrixTransform(board.getScreenCTM().inverse()), [ox, oy] = xy(d.from);
+    const to = sqAt(e), p = toBoard(e), [ox, oy] = xy(d.from);
     drop = { from: d.from, dx: p.x - SQ / 2 - ox, dy: p.y - SQ / 2 - oy };
     if (to && to !== d.from) moved(d.from, to); else draw(d.from);
   };
@@ -644,7 +660,7 @@ Reply with exactly ${line.moves.length} numbered lines, "1." to "${line.moves.le
     answers.set(prompt, text);
     const sans = line.moves.map(mv => mv.san);
     numberedNotes(text).forEach((note, i) => {
-      if (note && line.moves[i] && verified(note, [line.fens[i], line.fens[i + 1]], sans) === note) line.notes[i] = `${describe(line.moves[i])} ${note}`;
+      if (note && line.moves[i] && verified(note, legal(line.fens[i], line.fens[i + 1]), sans) === note) line.notes[i] = `${describe(line.moves[i])} ${note}`;
     });
     if (cur.view === "line" && line.notes[line.step - 1]) tell();
   }
@@ -653,7 +669,7 @@ Reply with exactly ${line.moves.length} numbered lines, "1." to "${line.moves.le
   async function explore(from, to) {
     const fen = shown();
     const line = cur.view === "line" ? cur.line : newLine(fen);
-    const uci = from + to + (/p/i.test(pieceAt(fen, from)) && /[18]/.test(to[1]) ? "q" : "");
+    const uci = uciOf(fen, from, to);
     cur.selected = null;
     if (!play(fen, uci)) return draw();
     asking?.abort();
@@ -706,14 +722,14 @@ ${facts}
 Player's question: ${question}`;
     let said = "";
     try {
-      await sample(prompt, { signal: ctl.signal, onText: ({ text }) => { if (asking === ctl && !ctl.signal.aborted) { said = text; sayNow(text); } } });
+      await sample(prompt, { signal: ctl.signal, onText: ({ text }) => { if (asking === ctl && !ctl.signal.aborted) { said = text; if (cur.revealed) sayNow(text); } } });
       if (asking !== ctl || ctl.signal.aborted) return;
       const lines = cur.revealed ? [sanLine(m.fen, m.pv), m.reply ? sanLine(m.replyFen, m.replyPv) : ""] : [];
-      said = verified(said, [m.fen, at], [...lines, m.san, ...tried], cur.revealed ? null : sanOf(m.fen, m.best));
+      said = verified(said, legal(m.fen, at), [...lines, m.san, ...tried], cur.revealed ? null : sanOf(m.fen, m.best));
       answers.set(key, said); sayNow(said); setMood("neutral"); speak(said);
     } catch (e) {
       if (e.code === "cancelled" || asking !== ctl) return;
-      if (!refused(e)) { setMood("concerned"); sayNow((e.text ? e.text + "\n" : "") + "I could not put that into words. Try again later."); }
+      if (!refused(e)) { setMood("concerned"); sayNow((e.text && cur.revealed ? e.text + "\n" : "") + "I could not put that into words. Try again later."); }
     }
   }
 
@@ -722,17 +738,6 @@ Player's question: ${question}`;
     if (!["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed"].includes(e.code)) return false;
     canAsk = false; setButtons(); say("neutral", "I cannot reach my notes right now, so use the engine lines.");
     return true;
-  }
-
-  // Drop sentences that name a move which is in no known line and not legal in any of these positions.
-  function verified(text, fens, sans, banned) {
-    const strip = t => t.replace(/[+#]/g, "");
-    const known = new Set([...moveTokens(sans.join(" ")), ...fens.flatMap(f => new Chess(f).moves())].map(strip));
-    const bad = t => { t = strip(t); return (banned && strip(banned) === t) || !known.has(t); };
-    // A banned pawn push looks like a plain square, so match it as a word too.
-    const spoils = x => banned && new RegExp(`\\b${strip(banned)}\\b`).test(x);
-    const sentences = text.split(/(?<=[.!?])\s+/), kept = sentences.filter(x => !spoils(x) && !moveTokens(x).some(bad));
-    return kept.length === sentences.length ? text : kept.join(" ") + " (I left out a move I could not check. Trust the engine lines.)";
   }
 
   $("askform").onsubmit = e => {

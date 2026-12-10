@@ -1,4 +1,4 @@
-// Assembles app/ into one HTML file and inlines the piece SVGs and coach photos.
+// Assembles app/ into one HTML file and inlines the piece SVGs, coach photos and logo.
 // Usage: node build.js [output path]   (default: dist/index.html)
 const fs = require("fs"), path = require("path");
 const root = __dirname, out = process.argv[2] || path.join(root, "dist", "index.html");
@@ -21,6 +21,7 @@ html = fill(html, "/*CORE*/", read("app/core.js"));
 html = fill(html, "/*MODULE*/", read("app/coach.js") + "\n" + read("app/main.js"));
 html = fill(html, "/*PIECES*/{}", JSON.stringify(pieces));
 html = fill(html, "/*COACH*/{}", JSON.stringify(coach));
+html = fill(html, "/*LOGO*/", uri("assets/logo.svg", "image/svg+xml"));
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 console.log(`${out}: ${(html.length / 1024).toFixed(0)} KB`);
