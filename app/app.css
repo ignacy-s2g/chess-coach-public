@@ -50,44 +50,60 @@ h1 { margin:0; font:600 20px/1 var(--serif); letter-spacing:-.02em; }
 #games label { display:grid; gap:4px; color:var(--dim); font-size:13px; }
 #games small { color:var(--dim); }
 
-main { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:48px; padding:26px 32px; max-width:1220px; margin:0 auto; }
+main { display:grid; grid-template-columns:minmax(0,clamp(480px, calc(100vh - 300px), 700px)) 400px; grid-template-rows:auto 1fr; justify-content:center;
+  gap:12px 36px; padding:22px 28px 16px; min-height:calc(100vh - 56px); }
 h2 { margin:28px 0 8px; font:600 18px/1.2 var(--serif); letter-spacing:-.01em; }
 section h2:first-child { margin-top:0; }
 
-/* Overview: the one thing to fix leads. Totals are one quiet line; phases and game-by-game sit one click deeper. */
-.figures { display:flex; flex-wrap:wrap; margin-bottom:6px; }
-.fig { padding:0 22px; border-left:1px solid var(--line); color:var(--dim); font-size:13px; }
-.fig:first-child { padding-left:0; border-left:0; }
+/* Overview: the one thing to fix leads. Totals are four small cards; phases and game-by-game sit one click deeper. */
+.figures { display:grid; grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); gap:10px; }
+.fig { padding:14px 16px; border:1px solid var(--line); border-radius:14px; background:rgba(0,0,0,.18); color:var(--dim); font-size:13px; }
+#patterns { padding:6px; border:1px solid var(--line); border-radius:16px; background:rgba(0,0,0,.18); }
 .fig b { display:block; font:600 30px/1.1 var(--serif); letter-spacing:-.02em; color:var(--chalk); font-variant-numeric:tabular-nums; }
-.row { display:grid; grid-template-columns:200px 1fr 36px; gap:14px; align-items:center; width:100%; margin:0 0 2px; padding:8px 4px; text-align:left; font-weight:400; font-size:14px; }
-button.row { border:0; border-radius:8px; background:transparent; color:var(--chalk); }
+.row { display:grid; grid-template-columns:200px 1fr 36px; gap:14px; align-items:center; width:100%; margin:0; padding:11px 12px; text-align:left; font-weight:400; font-size:14px; }
+button.row { border:0; border-radius:11px; background:transparent; color:var(--chalk); }
 button.row:hover { background:rgba(241,238,228,.07); }
 div.row { color:var(--chalk); }
 .row span:last-child { color:var(--dim); font-variant-numeric:tabular-nums; }
-.row i { display:block; height:8px; border-radius:5px; background:var(--red); filter:url(#chalk); transition:width .5s var(--out); }
+.row span:nth-child(2) { border-radius:5px; background:rgba(241,238,228,.08); }
+.row i { display:block; height:8px; border-radius:5px; background:var(--red); transition:width .5s var(--out); }
+#patterns:not(:has(.row)) { padding:16px; }
+#phases .row { padding-inline:0; }
 details.more { margin-top:26px; }
 details.more > summary { cursor:pointer; color:var(--dim); font-size:14px; padding:6px 0; border-radius:6px; list-style-position:inside; }
 details.more > summary:hover { color:var(--chalk); }
 details.more[open] > summary { color:var(--chalk); }
 details.more h2 { margin-top:20px; font-size:16px; }
-#timeline { display:flex; align-items:flex-end; gap:5px; height:84px; padding-top:6px; border-bottom:1.5px solid rgba(241,238,228,.35); }
-#timeline i { flex:1; min-height:3px; max-width:26px; background:rgba(241,238,228,.35); border-radius:2px 2px 0 0; filter:url(#chalk); }
+#timeline { display:flex; align-items:flex-end; gap:2px; overflow:hidden; height:84px; padding-top:6px; border-bottom:1.5px solid rgba(241,238,228,.35); }
+#timeline i { flex:1; min-height:3px; max-width:26px; background:rgba(241,238,228,.35); border-radius:4px 4px 0 0; }
 #timeline i.hit { background:var(--red); }
 
-/* Lessons: the pattern names are quiet text; only the chosen one is tinted. */
-#chips { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:12px; }
-#chips button { padding:6px 10px; font-size:13px; font-weight:500; border-color:transparent; background:transparent; color:var(--dim); }
-#chips button:hover:not(:disabled) { color:var(--chalk); border-color:transparent; }
-#chips button[aria-pressed="true"] { background:rgba(241,238,228,.12); border-color:transparent; color:var(--chalk); }
+/* Lessons: pattern names are outlined pills; the chosen one is solid chalk, the exercise is outlined yellow. */
+#chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+#chips button { padding:5px 12px; border-radius:99px; font-size:13px; font-weight:500; border-color:var(--line); background:rgba(0,0,0,.16); color:var(--dim); }
+#chips button:hover:not(:disabled):not([aria-pressed="true"]) { color:var(--chalk); border-color:rgba(241,238,228,.45); }
+#chips button[data-tag=line] { color:var(--yellow); border-color:rgba(240,211,106,.45); }
+#chips button[aria-pressed="true"] { background:var(--chalk); border-color:var(--chalk); color:var(--deep); }
 .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 0; }
 #where { color:var(--dim); font-size:13px; min-width:60px; text-align:center; }
-#boardwrap { width:min(100%, calc(100vh - 250px)); min-width:300px; }
-#board { display:block; width:100%; height:auto; user-select:none; touch-action:none; border-radius:4px;
+#lesson { max-width:max(320px, calc(100vh - 300px)); margin-inline:auto; }
+#lesson .bar { margin-top:8px; }
+#done { margin-left:auto; }
+#restore { margin-left:auto; padding:2px 0; border:0; color:var(--dim); font-size:13px; text-decoration:underline; }
+.boardrow { display:flex; gap:10px; }
+/* Who is winning: chalk is White's share, dark is Black's, the yellow tick is even. */
+#gauge { position:relative; flex:none; width:14px; margin:4.3% 0; overflow:hidden; border-radius:7px; background:#0b110f; box-shadow:0 0 0 1px var(--line); }
+#gauge i { position:absolute; inset:0; background:var(--chalk); transform-origin:bottom; transform:scaleY(.5); transition:transform .3s var(--out), opacity .2s; }
+#gauge.flip i { transform-origin:top; }
+#gauge::after { content:""; position:absolute; left:0; right:0; top:calc(50% - 1px); height:2px; background:var(--yellow); box-shadow:0 0 0 1px rgba(0,0,0,.6); }
+#gauge.unknown i { opacity:.35; }
+#evaltext { margin:8px 0 0 24px; min-height:1.5em; font-size:14px; color:var(--chalk); text-align:center; }
+#board { display:block; flex:1; min-width:0; width:100%; height:auto; user-select:none; touch-action:none; border-radius:4px;
   box-shadow:0 1px 0 rgba(255,255,255,.12) inset, 0 2px 0 #2c1c10, 0 24px 40px rgba(0,0,0,.5), 0 6px 12px rgba(0,0,0,.35); }
 #board [role=button]:focus-visible { outline:none; stroke:var(--yellow); stroke-width:3; }
 
 /* Henrik: a smaller framed portrait and chalk writing on the slate. He is the supporting voice. */
-aside { position:sticky; top:80px; align-self:start; }
+aside { position:sticky; top:78px; align-self:start; padding:20px; border:1px solid var(--line); border-radius:20px; background:rgba(0,0,0,.2); }
 .teacher { display:flex; align-items:center; gap:16px; }
 .portrait { position:relative; flex:none; }
 .frame { padding:7px; border-radius:4px; background:linear-gradient(145deg,#7d5a3b,#5a3d26); box-shadow:0 1px 0 rgba(255,255,255,.2) inset, 0 10px 20px rgba(0,0,0,.4); }
@@ -103,7 +119,7 @@ aside { position:sticky; top:80px; align-self:start; }
 @keyframes draw { to { stroke-dashoffset:0; } }
 .teacher h2 { margin:0; font-size:19px; }
 .teacher p { margin:2px 0 0; color:var(--dim); font-size:13px; }
-#said { margin:18px 0 12px; padding:14px 0 0 2px; min-height:110px; max-height:calc(100vh - 380px); overflow:auto;
+#said { margin:16px 0 12px; padding:14px 0 0 2px; min-height:110px; max-height:calc(100vh - 420px); overflow:auto;
   border-top:1.5px solid rgba(241,238,228,.28); font:19px/1.5 var(--hand); color:var(--chalk); }
 
 /* Actions: one filled button per state. Hint and Show answer are quiet, so the board is the primary thing while solving. */
@@ -119,25 +135,22 @@ aside { position:sticky; top:80px; align-self:start; }
 #q:focus-visible { border-color:var(--yellow); outline:none; }
 #askform button { background:transparent; color:var(--chalk); border:1.5px solid rgba(241,238,228,.35); padding:8px 14px; font-size:13px; }
 #askform button:hover:not(:disabled) { border-color:var(--yellow); }
-#credit { grid-column:1/-1; margin:8px 0 0; color:var(--dim); font-size:12px; }
+#credit { grid-column:1/-1; align-self:end; justify-self:center; margin:8px 0 0; color:var(--dim); font-size:12px; }
 
 /* Two columns stay down to about 800px, so Henrik and the actions remain in view; below that they stack. */
-@media (max-width:1000px) { main { grid-template-columns:minmax(0,1fr) 340px; gap:32px; } .row { grid-template-columns:150px 1fr 32px; } .fig { padding:0 16px; } }
-@media (max-width:760px) { main { grid-template-columns:1fr; } aside { position:static; } .row { grid-template-columns:130px 1fr 36px; } }
+@media (max-width:1000px) { main { grid-template-columns:minmax(0,1fr) 320px; gap:12px 22px; padding-inline:18px; } aside { padding:14px; } .row { grid-template-columns:150px 1fr 32px; } }
+@media (max-width:760px) { main { grid-template-columns:1fr; grid-template-rows:none; } aside { position:static; } .row { grid-template-columns:130px 1fr 36px; } }
 /* Narrow window: the status line gets its own row so errors stay readable. */
 @media (max-width:760px) {
   header { flex-wrap:wrap; padding:10px 16px; row-gap:8px; }
   #status { order:9; flex-basis:100%; white-space:normal; }
-  main { padding:18px 16px; gap:24px; }
+  main { padding:18px 16px; gap:24px; min-height:0; }
   .seg { margin-left:auto; }
-  .figures { row-gap:12px; }
-  .fig { padding:0 14px; }
-  .fig:first-child { padding-left:0; }
 }
 /* Very narrow: Voice and Settings wrap to a second row, so they sit at the right. */
 @media (max-width:640px) { #voice { margin-left:auto; } }
 @media (prefers-reduced-transparency:reduce) { header { background:var(--deep); backdrop-filter:none; -webkit-backdrop-filter:none; } }
-@media (prefers-contrast:more) { :root { --line:rgba(241,238,228,.55); } button.quiet, #actions button, #askform button { border-color:var(--chalk); } #chips button { border-color:rgba(241,238,228,.55); } .row i, #timeline i { filter:none; } }
+@media (prefers-contrast:more) { :root { --line:rgba(241,238,228,.55); } button.quiet, #actions button, #askform button { border-color:var(--chalk); } #chips button:not([aria-pressed="true"]) { border-color:rgba(241,238,228,.55); } }
 @media (prefers-reduced-motion:reduce) {
   * { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-delay:0s !important; }
   #games { transform:none; }

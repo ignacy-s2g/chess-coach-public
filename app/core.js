@@ -51,6 +51,7 @@ const PATTERNS = {
   missedCapture: ["Missed a free capture", "Look at every capture on the board before you consider quiet moves."],
   missedMate: ["Missed a mate", "Check every check. You had a forced mate here."],
   allowedMate: ["Allowed a mate", "Before moving, list the checks your opponent will have against your king."],
+  line: ["Find the next moves", "Think ahead: after your move, what will your opponent answer, and what do you do then?"],
   other: ["Weaker plan", "Compare your move with the better one: which pieces become more active, and what does it threaten?"],
 };
 
@@ -64,6 +65,7 @@ function hintsFor(m, tag) {
     missedCapture: ["Before a quiet move, list every capture you have. Is one of them free?", best, "The marked piece can take something. Look at what it attacks."],
     missedMate: ["Check every check you have. One of them wins by force.", best, "The marked piece starts the forced mate."],
     allowedMate: ["After your move, list every check your opponent has against your king.", mater, "The marked piece gives the mating move. How can you stop it?"],
+    line: ["Look at every check, capture and threat. Which one can your opponent not ignore?", best, "The marked piece makes the next move."],
     other: ["Which of your pieces is doing the least? Where could it be more active?", best, "The marked piece has a stronger move than the one you played."],
   };
   const [q, sq, text] = table[tag] || table.other;
@@ -97,23 +99,32 @@ function figurine(text) {
     .replace(/=([QRBN])/g, (_, c) => "=" + FIGURES[c]);
 }
 
-// A chess.js verbose move in plain words.
-function describe(mv) {
-  const who = mv.color === "w" ? "White" : "Black";
-  let text = /[kq]/.test(mv.flags) ? `${who} castles to keep the king safe`
-    : `${who}'s ${NAMES[mv.piece]} ${mv.captured ? `takes the ${NAMES[mv.captured]} on` : "goes to"} ${mv.to}`;
+// A chess.js verbose move in plain words, said to the player.
+function describe(mv, userWhite) {
+  const mine = (mv.color === "w") === userWhite, whose = mine ? "Your" : "Your opponent's";
+  let text = /[kq]/.test(mv.flags) ? (mine ? "You castle to keep your king safe" : "Your opponent castles to keep the king safe")
+    : `${whose} ${NAMES[mv.piece]} ${mv.captured ? `takes the ${NAMES[mv.captured]} on` : "goes to"} ${mv.to}`;
   if (mv.promotion) text += ` and becomes a ${NAMES[mv.promotion]}`;
   if (mv.san.endsWith("#")) text += ". Checkmate";
   else if (mv.san.endsWith("+")) text += ", giving check";
   return `${mv.san}: ${text}.`;
 }
 
-// Engine score (centipawns, White's side) in plain words.
-function evalText(cp) {
-  const side = cp > 0 ? "White" : "Black", pawns = Math.round(Math.abs(cp) / 50) / 2;
-  if (Math.abs(cp) >= 9000) return `${side} can force checkmate.`;
-  if (pawns < 1) return "The position is about even.";
-  return `${side} is ahead by about ${pawns} pawn${pawns === 1 ? "" : "s"}.`;
+// Engine score (centipawns, White's side) in plain words, said to the player.
+function evalText(cp, userWhite) {
+  const mine = (cp > 0) === userWhite, size = Math.abs(cp);
+  if (size >= 9000) return `${mine ? "You" : "Your opponent"} can force checkmate.`;
+  if (size < 75) return "The position is about even.";
+  if (size < 500) return `You are ${size < 200 ? "a little" : "clearly"} ${mine ? "ahead" : "behind"}.`;
+  return mine ? "You are winning easily." : "You are losing badly.";
+}
+
+// The bar beside the board: White's share in percent, and who is winning in words.
+function evalBar(cp, userWhite) {
+  const size = Math.abs(cp), mine = (cp > 0) === userWhite;
+  if (size >= 9000) return { white: cp > 0 ? 100 : 0,
+    text: size >= 10000 ? `Checkmate. You ${mine ? "win" : "lose"}.` : evalText(cp, userWhite) };
+  return { white: Math.min(97, Math.max(3, winPct(cp))), text: evalText(cp, userWhite) };
 }
 
 // Reads "1. ..." lines; result[0] belongs to the first move, gaps stay empty.
@@ -134,11 +145,22 @@ function review(prev, result, now) { // result: "solved", "hinted" or "shown"
 }
 
 const keyOf = m => m.fen + m.uci;
+// Examples you have not marked completed.
+const remaining = (items, done) => items.filter(m => !done.includes(keyOf(m)));
 const isDue = (m, seen, now) => !seen[keyOf(m)] || seen[keyOf(m)].due <= now;
+// Whether a deeper-checked example still belongs. "line" takes any real mistake with enough moves to follow.
+const fits = (m, tag) => tag === "line" ? !!m.tags && m.pv?.length >= 3 : !!m.tags?.includes(tag);
+// Your own moves in an exercise: every second move of the engine's line, three at most.
+const movesToFind = m => Math.min(3, Math.ceil(m.pv.length / 2));
+// The exercise group: each mistake position once, costliest first.
+function exercises(found) {
+  const all = new Map(found.flatMap(g => g.items).filter(m => m.pv?.length >= 3).map(m => [keyOf(m), m]));
+  return { tag: "line", items: [...all.values()].sort((a, b) => b.lost - a.lost) };
+}
 // True when nothing waits for practice. checked holds deeper results; an example whose tag they dropped is never shown.
 const upToDate = (items, tag, seen, checked, now) => !items.some(m => {
   const deep = checked.get(keyOf(m));
-  return (!deep || deep.tags?.includes(tag)) && isDue(m, seen, now);
+  return (!deep || fits(deep, tag)) && isDue(m, seen, now);
 });
 // New and due examples first, the ones you know least before the rest, then the costliest.
 function byDue(items, seen, now) {
@@ -219,5 +241,5 @@ function squareAt(col, row, flip) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { winPct, judge, phaseOf, parseInfo, clocks, takeLast, pieceAt, isCapture, classify, findPatterns, summarize, squareXY, squareAt, PATTERNS, hintsFor, moveTokens, figurine, describe, evalText, numberedNotes, review, byDue, isDue, keyOf, monthOf, solves, verified, upToDate };
+  module.exports = { winPct, judge, phaseOf, parseInfo, clocks, takeLast, pieceAt, isCapture, classify, findPatterns, summarize, squareXY, squareAt, PATTERNS, hintsFor, moveTokens, figurine, describe, evalText, evalBar, numberedNotes, review, byDue, isDue, keyOf, remaining, fits, movesToFind, exercises, monthOf, solves, verified, upToDate };
 }

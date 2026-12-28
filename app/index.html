@@ -12,12 +12,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <!-- Roughens edges so bars and arrows look drawn in chalk. -->
-  <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
-    <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/>
-    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6"/>
-  </filter>
-  <!-- Same look for board arrows; a fixed region, because a straight line has no area to size a filter from. -->
+  <!-- Roughens board arrows so they look drawn in chalk; a fixed region, because a straight line has no area to size a filter from. -->
   <filter id="chalk-board" filterUnits="userSpaceOnUse" x="0" y="0" width="440" height="440">
     <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/>
     <feDisplacementMap in="SourceGraphic" in2="n" scale="3"/>
@@ -38,6 +33,9 @@
     <div id="games">
       <label>Moves shown as <select id="notation">
         <option value="figures">Figures (♘f3)</option><option value="letters">Letters (Nf3)</option>
+      </select></label>
+      <label>Henrik answers with <select id="model">
+        <option value="default">Sonnet (faster)</option><option value="complex">Opus (deeper, slower)</option>
       </select></label>
       <button id="sync" disabled>Sync games</button>
       <label>Games to study <select id="scope" disabled>
@@ -64,11 +62,19 @@
     <div id="lessons" hidden>
       <div id="chips"></div>
       <div id="lesson" hidden>
-        <div id="boardwrap"><svg id="board" viewBox="0 0 440 440" role="group" aria-label="Chess board"></svg></div>
+        <div id="boardwrap">
+          <div class="boardrow">
+            <div id="gauge" class="unknown" role="img" aria-label="Who is winning"><i></i></div>
+            <svg id="board" viewBox="0 0 440 440" role="group" aria-label="Chess board"></svg>
+          </div>
+          <p id="evaltext"></p>
+        </div>
         <div class="bar">
           <button id="prev" class="quiet">Previous</button>
           <span id="where"></span>
           <button id="next" class="quiet">Next</button>
+          <button id="done" class="quiet">Mark completed</button>
+          <button id="restore" class="quiet" hidden>Bring back completed</button>
         </div>
       </div>
     </div>

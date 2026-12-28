@@ -42,9 +42,10 @@ async function start() {
   };
   for (const name of ["overview", "lessons"]) $("tab-" + name).onclick = () => showTab(name);
   $("notation").onchange = () => { setNotation($("notation").value); saveSettings(); };
+  $("model").onchange = saveSettings;
   // Nothing to write to until init has found the data folder.
   function saveSettings() {
-    if (root) writeJson(root + "/data/settings.json", { scope, notation: $("notation").value }).catch(fail);
+    if (root) writeJson(root + "/data/settings.json", { scope, notation: $("notation").value, model: $("model").value }).catch(fail);
   }
   // One shared load, so a click during startup cannot read everything twice.
   let loading = null;
@@ -74,7 +75,7 @@ async function start() {
       catch { unreadable.add(name); return {}; }
     };
     const past = await stored("progress");
-    progress = { seen: past.seen ?? {}, told: past.told ?? [] };
+    progress = { seen: past.seen ?? {}, told: past.told ?? [], done: past.done ?? [] };
     for (const [k, v] of Object.entries(await stored("checked"))) checked.set(k, v);
     root = dir;
     // No settings file yet means the default.
@@ -82,6 +83,7 @@ async function start() {
     scope = [0, 10, 25, 50, 100].includes(saved?.scope) ? saved.scope : 50;
     $("scope").value = String(scope);
     if (saved?.notation) setNotation(saved.notation);
+    if (saved?.model === "complex") $("model").value = "complex";
     refresh();
   }
 
@@ -243,6 +245,12 @@ async function start() {
     else say("neutral", `Your most common mistake is "${PATTERNS[key][0].toLowerCase()}", ${found[0].items.length} times in your games. Open Lessons and we will work on it together.`);
   }
 
+  // Every lesson you can open: the exercise first, then your mistake patterns.
+  function lessonGroups() {
+    const found = findPatterns(scopedAnalyses()), line = exercises(found);
+    return line.items.length ? [line, ...found] : found;
+  }
+
   function refresh() {
     const all = scoped(), mine = scopedAnalyses();
     $("sync").disabled = running || syncing;
@@ -270,9 +278,10 @@ async function start() {
       bar.style.height = 100 * n / top + "%";
       return bar;
     }));
-    $("chips").replaceChildren(...found.map(g => {
-      const b = el("button", { className: "quiet", onclick: () => openLesson(g.tag) }, `${PATTERNS[g.tag][0]} (${g.items.length})`);
+    $("chips").replaceChildren(...lessonGroups().map(g => {
+      const b = el("button", { className: "quiet", onclick: () => openLesson(g.tag) }, `${PATTERNS[g.tag][0]} (${remaining(g.items, progress.done).length})`);
       b.setAttribute("aria-pressed", String(g.tag === lesson?.tag));
+      b.dataset.tag = g.tag;
       return b;
     }));
     if (!$("overview").hidden && root) greet(found, mine.length);
@@ -282,7 +291,7 @@ async function start() {
   let solved = 0, solvedKeys = new Set(), lesson = null, cur = null, token = 0, lessonEngine = null, queue = Promise.resolve(), asking = null;
   let canAsk = !!sample;
   const checked = new Map(); // deeper engine results, kept in data/checked.json
-  let progress = { seen: {}, told: [] }, saving = Promise.resolve();
+  let progress = { seen: {}, told: [], done: [] }, saving = Promise.resolve();
   // One write at a time, taken at write time, so an older snapshot never lands last.
   function save(name, value) {
     if (root && !unreadable.has(name)) saving = saving.then(() => writeJson(`${root}/data/${name}.json`, value())).catch(fail);
@@ -294,7 +303,8 @@ async function start() {
       $("tab-" + n).setAttribute("aria-pressed", String(n === name));
     }
     if (name === "lessons" && !lesson) {
-      const first = findPatterns(scopedAnalyses())[0];
+      const found = lessonGroups().sort((a, b) => (a.tag === "line") - (b.tag === "line"));
+      const first = found.find(g => remaining(g.items, progress.done).length) ?? found[0];
       if (first) openLesson(first.tag);
       else say("neutral", "There is nothing to practise yet. Open Settings, then Sync and Analyse, and I will pick lessons from your own mistakes.");
     }
@@ -306,14 +316,22 @@ async function start() {
   const PAST = { solved: "You solved", hinted: "You solved, with some help,", shown: "You needed the answer for" };
 
   function openLesson(tag) {
-    const group = tag && findPatterns(scopedAnalyses()).find(g => g.tag === tag);
-    const now = Date.now();
-    lesson = group ? { tag, items: byDue(group.items, progress.seen, now), i: 0, told: progress.told.includes(tag),
-      upToDate: upToDate(group.items, tag, progress.seen, checked, now) } : null;
+    const group = tag && lessonGroups().find(g => g.tag === tag);
+    const now = Date.now(), left = group ? remaining(group.items, progress.done) : [];
+    lesson = group ? { tag, items: byDue(left, progress.seen, now), i: 0, told: progress.told.includes(tag),
+      completed: group.items.length - left.length, upToDate: upToDate(left, tag, progress.seen, checked, now) } : null;
     $("lesson").hidden = !lesson;
     refresh();
-    if (lesson) showExample(1);
-    else { token++; cur = null; asking?.abort(); setButtons(); say("neutral", "Pick a pattern to practise."); }
+    if (lesson?.items.length) showExample(1);
+    else noExample(lesson ? "You have completed every example of this pattern. Well done. Pick another, or bring them back." : "Pick a pattern to practise.");
+  }
+
+  function noExample(text) {
+    token++; cur = null; asking?.abort();
+    $("boardwrap").hidden = true;
+    $("where").textContent = "";
+    setButtons();
+    say(lesson ? "pleased" : "neutral", text);
   }
 
   function stopLessonEngine() { lessonEngine?.stop(); lessonEngine = null; }
@@ -359,14 +377,17 @@ async function start() {
     const mine = ++token, l = lesson;
     asking?.abort();
     cur = null;
+    $("boardwrap").hidden = false;
     $("board").replaceChildren();
+    $("gauge").classList.add("unknown");
+    $("evaltext").textContent = "";
     say("thinking", "Let me set up the position…");
     setButtons();
     for (let tries = 0; tries < l.items.length; tries++) {
       const m = await recheck(l.items[l.i]);
       if (mine !== token) return;
-      if (m.quick || m.tags?.includes(l.tag)) {
-        cur = { m, revealed: false, view: "try", selected: null, line: null, hints: 0, hintSq: null };
+      if (m.quick ? l.tag !== "line" || m.pv?.length >= 3 : fits(m, l.tag)) {
+        cur = { m, revealed: false, view: "try", selected: null, line: null, hints: 0, hintSq: null, ply: 0, fen: m.fen };
         break;
       }
       l.i = (l.i + step + l.items.length) % l.items.length;
@@ -374,13 +395,16 @@ async function start() {
     $("where").textContent = cur ? `${l.i + 1} of ${l.items.length}` : "";
     if (!cur) { say("neutral", "A longer search cleared every example of this pattern."); return; }
     const m = cur.m;
+    scores.set(m.fen, m.cp);
+    if (m.replyFen) scores.set(m.replyFen, m.after);
     let intro = l.told ? "" : PATTERNS[l.tag][1] + " ";
     if (!progress.told.includes(l.tag)) { progress.told.push(l.tag); save("progress", () => progress); }
     if (l.upToDate) intro += "You are up to date on this pattern, so this is extra practice. ";
     l.told = true; l.upToDate = false;
     const before = progress.seen[keyOf(m)];
     if (before) intro += `${PAST[before.result] ?? "You saw"} this one on ${new Date(before.last).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. `;
-    say("neutral", intro + `Move ${m.move}, ${m.phase}${m.lowTime ? ", with under a minute on your clock" : ""}. You are ${m.userWhite ? "White" : "Black"}. In the game you played ${m.san}. Find something better and move the piece on the board.`
+    say("neutral", intro + `Move ${m.move}, ${m.phase}${m.lowTime ? ", with under a minute on your clock" : ""}. You are ${m.userWhite ? "White" : "Black"}. In the game you played ${m.san}. `
+      + (l.tag === "line" ? `Now find your best ${movesToFind(m)} moves in a row. I will play your opponent's answers.` : "Find something better and move the piece on the board.")
       + (m.quick ? " (Quick check only while analysis runs.)" : ""));
     draw();
   }
@@ -390,6 +414,10 @@ async function start() {
     // CSS picks the one primary button for each view (see app.css, #actions).
     $("actions").dataset.view = cur?.view ?? "";
     $("actions").hidden = !cur || $("lessons").hidden;
+    $("prev").hidden = $("next").hidden = $("done").hidden = !lesson?.items.length;
+    $("done").disabled = !cur;
+    $("restore").hidden = !lesson?.completed;
+    $("restore").textContent = `Bring back completed (${lesson?.completed})`;
     $("show").hidden = !cur || shown;
     for (const id of ["compare", "mine", "better", "back", "forward"]) $(id).hidden = !shown;
     $("hint").hidden = !cur || shown;
@@ -430,26 +458,42 @@ async function start() {
   async function attempt(from, to) {
     if (cur.revealed || cur.busy) return draw();
     asking?.abort();
-    const mine = token, { m } = cur;
-    const tried = play(m.fen, uciOf(m.fen, from, to));
+    const mine = token, { m, ply } = cur, fen = shown(), exercise = lesson.tag === "line";
+    const tried = play(fen, uciOf(fen, from, to));
     if (!tried) { cur.selected = null; return draw(); }
     const uci = from + to + (tried.move.promotion || ""), san = tried.move.san;
     cur.selected = null;
-    if (uci === m.best || tried.board.in_checkmate()) return reveal(`${san} is right. Well done.`, "pleased");
+    const right = uci === (exercise ? m.pv[ply] : m.best), last = !exercise || ply / 2 + 1 >= movesToFind(m);
+    if (tried.board.in_checkmate() || right && last) return reveal(`${san} is right. Well done.`, "pleased");
+    if (right) return carryOn(san, tried.board.fen());
     cur.busy = true;
     say("thinking", `Checking ${san}…`);
     draw();
     const result = m.quick ? null : await deepEval(tried.board);
     if (mine !== token || cur.revealed) return;
     cur.busy = false;
-    if (result && solves(m, uci, result.cp)) return reveal(`${san} works too.`, "pleased");
+    // shortcut: later exercise moves are compared with the starting score, search each position if that misjudges tries.
+    const good = result && solves(ply ? { ...m, uci: "" } : m, uci, result.cp);
+    if (good && !exercise) return reveal(`${san} works too.`, "pleased");
+    if (good) { say("neutral", `${san} is good, but there is an even better move. Try again.`); return draw(); }
     if (result) cur.missed = true;
-    say("concerned", uci === m.uci ? `${san} is what you played in the game. Try something else.`
+    say("concerned", !ply && uci === m.uci ? `${san} is what you played in the game. Try something else.`
       : result ? `${san} is not good enough. Look again at what your opponent can do.`
       : `${san} could not be checked right now, so it may still be good. Try the engine's move or press Show answer.`);
     draw();
     if (!calm) $("board").animate([{ transform: "translateX(0)" }, { transform: "translateX(-7px)" }, { transform: "translateX(6px)" },
       { transform: "translateX(-3px)" }, { transform: "none" }], { duration: 300, easing: "ease-out" });
+  }
+
+  // The exercise goes on: your opponent answers with the engine's move and you look for the next one.
+  function carryOn(san, fen) {
+    const { m } = cur, reply = play(fen, m.pv[cur.ply + 1]);
+    if (!reply) return reveal(`${san} is right. Well done.`, "pleased");
+    if (cur.hints) cur.missed = true;
+    cur.ply += 2; cur.fen = reply.board.fen(); cur.hints = 0; cur.hintSq = null;
+    scores.set(cur.fen, m.cp);
+    say("pleased", `${san} is right. Your opponent answers ${reply.move.san} (orange arrow). Now find move ${cur.ply / 2 + 1} of ${movesToFind(m)}.`);
+    draw();
   }
 
   // Board: a walnut frame holds the squares and the file and rank labels.
@@ -478,7 +522,7 @@ async function start() {
   }
   const pieceKey = p => (p === p.toUpperCase() ? "w" : "b") + p.toUpperCase();
   // The position on screen: the lesson position, or a step in a walkthrough or in your own exploring.
-  const shown = () => cur.view === "line" ? cur.line.fens[cur.line.step] : cur.m.fen;
+  const shown = () => cur.view === "line" ? cur.line.fens[cur.line.step] : cur.view === "try" ? cur.fen : cur.m.fen;
   // While solving you move your own pieces; afterwards, whichever side is to move.
   function movable(sq) {
     const p = pieceAt(shown(), sq);
@@ -490,6 +534,8 @@ async function start() {
     const fen = shown();
     let arrows = [];
     if (view === "compare") arrows = [[m.uci, "red"], [m.best, "green"]];
+    // In an exercise, show the answer your opponent just played.
+    if (view === "try" && cur.ply) arrows = [[m.pv[cur.ply - 1], "orange"]];
     if (view === "line") {
       const last = line.moves[line.step - 1];
       arrows = [[last && last.from + last.to, "orange"], [line.replies[line.step], "green"]];
@@ -534,7 +580,23 @@ async function start() {
         opacity: .9, filter: "url(#chalk-board)", "marker-end": `url(#tip-${color})`, "pointer-events": "none" });
     }
     setButtons();
+    showEval();
     glide();
+  }
+
+  // Engine scores by position, from White's side. Filled from searches the lesson makes anyway.
+  const scores = new Map();
+  function showEval() {
+    const fen = shown(), pos = new Chess(fen);
+    const cp = pos.in_checkmate() ? (pos.turn() === "w" ? -10000 : 10000) : pos.game_over() ? 0 : scores.get(fen);
+    const gauge = $("gauge");
+    gauge.classList.toggle("flip", flipped());
+    gauge.classList.toggle("unknown", cp == null);
+    // An unscored position keeps the last height, dimmed, until the engine answers.
+    const { white, text } = cp == null ? { text: "No score for this position yet." } : evalBar(cp, cur.m.userWhite);
+    if (white != null) gauge.firstElementChild.style.transform = `scaleY(${white / 100})`;
+    gauge.setAttribute("aria-label", text);
+    $("evaltext").textContent = text;
   }
 
   // A dropped piece returns with a small overshoot, starting from where the pointer let go of it.
@@ -583,9 +645,26 @@ async function start() {
   };
   board.onpointercancel = () => { if (drag?.moved && cur) draw(); drag = null; };
 
-  const move = step => { if (lesson) { lesson.i = (lesson.i + step + lesson.items.length) % lesson.items.length; showExample(step); } };
+  const move = step => { if (lesson?.items.length) { lesson.i = (lesson.i + step + lesson.items.length) % lesson.items.length; showExample(step); } };
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
+  $("done").onclick = () => {
+    const key = keyOf(cur.m), had = lesson.items.length;
+    progress.done.push(key);
+    save("progress", () => progress);
+    lesson.items = lesson.items.filter(m => keyOf(m) !== key);
+    lesson.completed += had - lesson.items.length;
+    refresh();
+    if (!lesson.items.length) return noExample("That was the last one. You have completed this pattern. Well done.");
+    lesson.i %= lesson.items.length;
+    showExample(1);
+  };
+  $("restore").onclick = () => {
+    const keys = new Set(lessonGroups().find(g => g.tag === lesson.tag)?.items.map(keyOf));
+    progress.done = progress.done.filter(k => !keys.has(k));
+    save("progress", () => progress);
+    openLesson(lesson.tag);
+  };
   $("show").onclick = () => reveal("Here is the answer.", "neutral");
   $("compare").onclick = () => {
     asking?.abort();
@@ -611,12 +690,16 @@ async function start() {
       say("neutral", "I cannot reach the engine right now, so I cannot look further. If analysis is running, pause it in Settings.");
       return setButtons();
     }
-    line.notes[n] = `${describe(line.moves[n])} ${new Chess(line.fens[n + 1]).game_over() ? "That ends the game." : evalText(result.cp)}`;
+    scores.set(from, result.cp);
+    if (!scores.has(line.fens[n + 1])) scores.set(line.fens[n + 1], result.cp);
+    const over = new Chess(line.fens[n + 1]).game_over();
+    line.notes[n] = `${describe(line.moves[n], cur.m.userWhite)} ${over ? "That ends the game." : evalText(result.cp, cur.m.userWhite)}`;
     line.step++; cur.selected = null; draw(); tell();
+    if (canAsk && !over) narrate(line, "how play goes on if both sides keep playing their best moves", n);
   }
   $("back").onclick = () => goTo(cur.line.step - 1);
-  $("mine").onclick = () => walk([cur.m.uci, ...(cur.m.replyPv || [])], "what happens after the move the player chose in the game");
-  $("better").onclick = () => walk(cur.m.pv, "the better move the engine recommends and how play continues");
+  $("mine").onclick = () => walk([cur.m.uci, ...(cur.m.replyPv || [])], cur.m.after, "what happens after the move the player chose in the game");
+  $("better").onclick = () => walk(cur.m.pv, cur.m.cp, "the better move the engine recommends and how play continues");
 
   // A line of moves to step through: fens[i] is the position after i moves, notes[i] explains move i + 1.
   const newLine = fen => ({ fens: [fen], moves: [], notes: [], replies: [], step: 0 });
@@ -630,38 +713,44 @@ async function start() {
     const line = cur.line, i = line.step - 1;
     if (i < 0) return say("neutral", "This is where the line starts. Press Next move.");
     const more = !new Chess(line.fens[line.step]).game_over();
-    say("neutral", (line.notes[i] || describe(line.moves[i])) + (more ? ` (Move ${line.step}. Press Next move to go on, or move a piece yourself.)` : ""));
+    say("neutral", (line.notes[i] || describe(line.moves[i], cur.m.userWhite)) + (more ? ` (Move ${line.step}. Press Next move to go on, or move a piece yourself.)` : ""));
   }
 
   // Walks through an engine line one move at a time. Plain descriptions show at once; Coach adds the reasons.
-  function walk(ucis, what) {
+  function walk(ucis, cp, what) {
     asking?.abort();
     const line = newLine(cur.m.fen);
     for (const u of ucis) if (!addMove(line, u)) break;
     if (!line.moves.length) return;
+    // shortcut: every position along an engine line gets the line's one score, search each if the bar should move step by step.
+    for (const f of line.fens.slice(1)) if (!scores.has(f)) scores.set(f, cp);
     line.step = 1; cur.line = line; cur.view = "line"; cur.selected = null;
     draw(); tell();
     if (canAsk) narrate(line, what);
   }
 
-  async function narrate(line, what) {
+  async function narrate(line, what, start = 0) {
     const ctl = asking = new AbortController();
-    const prompt = `You are Coach Henrik, a warm, direct chess teacher. The player is ${cur.m.userWhite ? "White" : "Black"}, rated about 570.
-This line shows ${what}. Start position (FEN): ${line.fens[0]}
-${line.moves.map((mv, i) => `${i + 1}. ${describe(mv)}`).join("\n")}
-Reply with exactly ${line.moves.length} numbered lines, "1." to "${line.moves.length}.", one per move above, at most 25 words each: why that move is played, or what it threatens or loses. Plain words. Mention no other moves.`;
-    let text = answers.get(prompt) || "";
+    const moves = line.moves.slice(start), { userWhite } = cur.m;
+    const prompt = `You are Coach Henrik, a warm, direct chess teacher. The player is ${userWhite ? "White" : "Black"}, rated about 570. Call the player "you" and the other side "your opponent".
+This line shows ${what}. Position before move 1 (FEN): ${line.fens[start]}
+${moves.map((mv, i) => `${i + 1}. ${describe(mv, userWhite)}`).join("\n")}
+Reply with exactly ${moves.length} numbered lines, "1." to "${moves.length}.", one per move above, at most 25 words each: the reason for that move, naming the pieces it saves, attacks, defends or loses. Do not just repeat where the piece goes. Plain words a beginner knows. Mention no other moves.`;
+    const modelTier = $("model").value, key = modelTier + prompt;
+    let text = answers.get(key) || "";
     try {
-      if (!text) await sample(prompt, { signal: ctl.signal, onText: t => { text = t.text; } });
+      if (!text) await sample(prompt, { modelTier, signal: ctl.signal, onText: t => { text = t.text; } });
     } catch (e) {
       if (e.code !== "cancelled" && asking === ctl) refused(e);
       return;
     }
-    if (asking !== ctl || ctl.signal.aborted || cur?.line !== line) return;
-    answers.set(prompt, text);
+    if (ctl.signal.aborted || cur?.line !== line) return;
+    answers.set(key, text);
     const sans = line.moves.map(mv => mv.san);
-    numberedNotes(text).forEach((note, i) => {
-      if (note && line.moves[i] && verified(note, legal(line.fens[i], line.fens[i + 1]), sans) === note) line.notes[i] = `${describe(line.moves[i])} ${note}`;
+    numberedNotes(text).forEach((note, j) => {
+      const i = start + j;
+      // Skip moves you have since replaced.
+      if (note && line.moves[i] === moves[j] && verified(note, legal(line.fens[i], line.fens[i + 1]), sans) === note) line.notes[i] = `${describe(line.moves[i], userWhite)} ${note}`;
     });
     if (cur.view === "line" && line.notes[line.step - 1]) tell();
   }
@@ -682,18 +771,19 @@ Reply with exactly ${line.moves.length} numbered lines, "1." to "${line.moves.le
     const step = ++line.step, mv = line.moves[step - 1], after = line.fens[step];
     cur.line = line; cur.view = "line";
     draw();
-    say("thinking", `${describe(mv)} Let me check it…`);
+    say("thinking", `${describe(mv, cur.m.userWhite)} Let me check it…`);
     const result = await deepEval(new Chess(after));
+    if (result) scores.set(after, result.cp);
     if (cur?.line !== line || line.fens[step] !== after) return;
     const over = new Chess(after).game_over();
     line.replies[step] = result?.best;
-    line.notes[step - 1] = describe(mv) + (!result ? " The engine is busy, so I cannot judge it right now."
-      : over ? " That ends the game." : ` ${evalText(result.cp)}` + (result.best ? ` The best answer is ${sanOf(after, result.best)} (green arrow).` : ""));
+    line.notes[step - 1] = describe(mv, cur.m.userWhite) + (!result ? " The engine is busy, so I cannot judge it right now."
+      : over ? " That ends the game." : ` ${evalText(result.cp, cur.m.userWhite)}` + (result.best ? ` The best answer is ${sanOf(after, result.best)} (green arrow).` : ""));
     if (cur.view === "line" && line.step === step) { draw(); tell(); }
   }
   $("hint").onclick = () => {
     asking?.abort();
-    const h = hintsFor(cur.m, lesson.tag)[cur.hints++];
+    const h = hintsFor(lesson.tag === "line" ? { ...cur.m, best: cur.m.pv[cur.ply] } : cur.m, lesson.tag)[cur.hints++];
     if (h.square) cur.hintSq = h.square;
     say("neutral", h.text + (cur.hints === 2 ? " Still stuck? Press Show answer." : ""));
     draw();
@@ -702,8 +792,10 @@ Reply with exactly ${line.moves.length} numbered lines, "1." to "${line.moves.le
   // Henrik answers from facts the engine produced. Before the answer is revealed he must not give the move away.
   const answers = new Map();
   async function ask(question) {
-    const { m } = cur, at = shown(), key = [m.fen, m.uci, at, lesson.tag, cur.revealed, question].join("|");
-    const tried = cur.view === "line" ? cur.line.moves.slice(0, cur.line.step).map(mv => mv.san) : [];
+    const { m } = cur, at = shown(), modelTier = $("model").value, key = [modelTier, m.fen, m.uci, at, lesson.tag, cur.revealed, question].join("|");
+    const found = !cur.revealed && cur.ply ? sanLine(m.fen, m.pv.slice(0, cur.ply)).split(" ") : [];
+    const tried = cur.view === "line" ? cur.line.moves.slice(0, cur.line.step).map(mv => mv.san) : found;
+    const secret = cur.revealed ? null : sanOf(at, lesson.tag === "line" ? m.pv[cur.ply] : m.best);
     asking?.abort();
     const ctl = asking = new AbortController();
     ctl.chat = true;
@@ -723,10 +815,10 @@ ${facts}
 Player's question: ${question}`;
     let said = "";
     try {
-      await sample(prompt, { signal: ctl.signal, onText: ({ text }) => { if (asking === ctl && !ctl.signal.aborted) { said = text; if (cur.revealed) sayNow(text); } } });
+      await sample(prompt, { modelTier, signal: ctl.signal, onText: ({ text }) => { if (asking === ctl && !ctl.signal.aborted) { said = text; if (cur.revealed) sayNow(text); } } });
       if (asking !== ctl || ctl.signal.aborted) return;
       const lines = cur.revealed ? [sanLine(m.fen, m.pv), m.reply ? sanLine(m.replyFen, m.replyPv) : ""] : [];
-      said = verified(said, legal(m.fen, at), [...lines, m.san, ...tried], cur.revealed ? null : sanOf(m.fen, m.best));
+      said = verified(said, legal(m.fen, at), [...lines, m.san, ...tried], secret);
       answers.set(key, said); sayNow(said); setMood("neutral"); speak(said);
     } catch (e) {
       if (e.code === "cancelled" || asking !== ctl) return;

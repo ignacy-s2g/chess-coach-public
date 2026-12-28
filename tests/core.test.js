@@ -54,11 +54,11 @@ assert.deepEqual(moveTokens("Count attackers and defenders before you move."), [
 // Piece letters become figures; ordinary words, squares and castling stay as they are.
 assert.equal(figurine("Better was Nf3, then Qxh2+ and exd8=Q. Rbd1 or O-O. Before d4 comes Black."), "Better was ♘f3, then ♕xh2+ and exd8=♕. ♖bd1 or O-O. Before d4 comes Black.");
 const mv = { color: "w", piece: "n", to: "f3", flags: "n", san: "Nf3" };
-assert.equal(describe(mv), "Nf3: White's knight goes to f3.");
-assert.equal(describe({ ...mv, color: "b", captured: "q", flags: "c", san: "Nxf3+" }), "Nxf3+: Black's knight takes the queen on f3, giving check.");
-assert.equal(describe({ ...mv, flags: "k", san: "O-O" }), "O-O: White castles to keep the king safe.");
-assert.deepEqual([evalText(20), evalText(110), evalText(-340), evalText(-9997)],
-  ["The position is about even.", "White is ahead by about 1 pawn.", "Black is ahead by about 3.5 pawns.", "Black can force checkmate."]);
+assert.equal(describe(mv, true), "Nf3: Your knight goes to f3.");
+assert.equal(describe({ ...mv, color: "b", captured: "q", flags: "c", san: "Nxf3+" }, true), "Nxf3+: Your opponent's knight takes the queen on f3, giving check.");
+assert.equal(describe({ ...mv, flags: "k", san: "O-O" }, true), "O-O: You castle to keep your king safe.");
+assert.deepEqual([evalText(20, true), evalText(110, true), evalText(-340, true), evalText(850, false), evalText(-9997, false)],
+  ["The position is about even.", "You are a little ahead.", "You are clearly behind.", "You are losing badly.", "You can force checkmate."]);
 assert.deepEqual(numberedNotes("Here:\n1. Takes a pawn.\n**2.** Wins the queen.\n4) Mates."), ["Takes a pawn.", "Wins the queen.", , "Mates."]);
 
 // History: clean solves climb the boxes only when due; a shown answer starts over.
@@ -98,6 +98,24 @@ assert.equal(upToDate(two, "hanging", done, new Map([["b", { tags: ["hanging"] }
 assert.equal(monthOf("https://api.chess.com/pub/player/Ign321/games/2026/12", "ign321"), "2026-12");
 for (const url of ["file:///etc/2026/12", "https://evil.test/pub/player/ign321/games/2026/12", "-o/tmp/2026/12", "https://api.chess.com/pub/player/other/games/2026/12"])
   assert.equal(monthOf(url, "ign321"), null);
+
+const { evalBar } = require("../app/core.js");
+assert.equal(evalBar(-4, true).text, "The position is about even.");
+assert.equal(Math.round(evalBar(-4, true).white), 50);
+assert.equal(evalBar(300, false).text, "You are clearly behind.");
+assert.ok(evalBar(300, true).white > 70 && evalBar(-300, true).white < 30);
+assert.equal(evalBar(-3000, true).white, 3);
+assert.deepEqual(evalBar(-9997, false), { white: 0, text: "You can force checkmate." });
+assert.deepEqual(evalBar(10000, false), { white: 100, text: "Checkmate. You lose." });
+
+const { remaining } = require("../app/core.js");
+assert.deepEqual(remaining([{ fen: "a", uci: "1" }, { fen: "b", uci: "2" }], ["a1"]), [{ fen: "b", uci: "2" }]);
+
+const { exercises, movesToFind, fits } = require("../app/core.js");
+const deep = { fen: "a", uci: "1", lost: 20, pv: ["a", "b", "c"], tags: ["other"] };
+assert.deepEqual(exercises([{ items: [deep, { fen: "b", uci: "2", lost: 50, pv: ["a"] }] }, { items: [deep] }]).items, [deep]);
+assert.deepEqual([movesToFind(deep), movesToFind({ pv: Array(6).fill("a") })], [2, 3]);
+assert.deepEqual([fits(deep, "line"), fits(deep, "other"), fits({ ...deep, tags: null }, "line")], [true, true, false]);
 
 // The real engine's output must parse.
 const { spawnSync } = require("node:child_process");
